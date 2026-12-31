@@ -36,12 +36,8 @@ import org.hl7.fhir.utilities.npm.NpmPackage;
 import org.hl7.fhir.utilities.npm.PackageClient;
 import org.hl7.fhir.utilities.npm.PackageInfo;
 import org.hl7.fhir.utilities.npm.PackageServer;
-import org.hl7.fhir.utilities.validation.ValidationMessage.IssueSeverity;
-import org.hl7.fhir.validation.BaseValidator;
-import org.hl7.fhir.validation.BaseValidator.ValidationControl;
 import org.hl7.fhir.validation.ValidationEngine;
 import org.hl7.fhir.validation.ValidationEngine.ValidationEngineBuilder;
-import org.hl7.fhir.validation.ValidatorSettings;
 import org.hl7.fhir.validation.service.DisabledValidationPolicyAdvisor;
 import org.hl7.fhir.validation.instance.advisor.BasePolicyAdvisorForFullValidation;
 import org.mitre.inferno.rest.IgResponse;
@@ -93,13 +89,7 @@ public class Validator {
                                                    useEcosystem
                                                    );
     hl7Validator = engineBuilder.fromSource(definitions);
-    
-    // The two lines below turn off URL resolution checking in the validator. 
-    // This eliminates the need to silence these errors elsewhere in Inferno
-    // And also keeps contained resources from failing validation based solely on URL errors
-    ValidationControl vc = new BaseValidator(hl7Validator.getContext(), new ValidatorSettings(), null, null)
-                             .new ValidationControl(false, IssueSeverity.INFORMATION);
-    hl7Validator.getValidationControl().put("Type_Specific_Checks_DT_URL_Resolve", vc);
+
 
     // Get all the package gzips in the "igs/package" directory
     File dir = new File(igDir);
@@ -125,7 +115,17 @@ public class Validator {
     hl7Validator.setDoNative(false);
     hl7Validator.setAnyExtensionsAllowed(true);
     hl7Validator.setDisplayWarnings(displayIssuesAreWarnings);
-    DisabledValidationPolicyAdvisor policyAdvisor = new DisabledValidationPolicyAdvisor();
+    // Suppress URL resolution checking in the validator (ValidationControl was
+    // removed in org.hl7.fhir.validation 7.0.11; the advisor framework replaces it).
+    // This eliminates the need to silence these errors elsewhere in Inferno
+    // And also keeps contained resources from failing validation based solely on URL errors
+    DisabledValidationPolicyAdvisor policyAdvisor = new DisabledValidationPolicyAdvisor() {
+      @Override
+      public boolean isSuppressMessageId(String path, String messageId, Object... args) {
+        return "Type_Specific_Checks_DT_URL_Resolve".equals(messageId)
+            || super.isSuppressMessageId(path, messageId, args);
+      }
+    };
     policyAdvisor.setPolicyAdvisor(
         new BasePolicyAdvisorForFullValidation(
             ReferenceValidationPolicy.CHECK_TYPE_IF_EXISTS,
