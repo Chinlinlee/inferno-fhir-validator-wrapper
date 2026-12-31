@@ -9,8 +9,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import org.hl7.fhir.r5.formats.JsonParser;
-import org.hl7.fhir.r5.model.OperationOutcome;
+import org.hl7.fhir.model.ModelContext;
+import org.hl7.fhir.model.core.formats.JsonParser;
+import org.hl7.fhir.model.core.OperationOutcome;
 import org.mitre.inferno.Validator;
 
 public class ValidatorEndpoint {
@@ -83,6 +84,6 @@ public class ValidatorEndpoint {
     }
 
     OperationOutcome oo = validator.validate(resource, patientProfiles);
-    return new JsonParser().composeString(oo);
+    return new JsonParser(ModelContext.fullCoreContext()).composeString(oo);
   }
 }

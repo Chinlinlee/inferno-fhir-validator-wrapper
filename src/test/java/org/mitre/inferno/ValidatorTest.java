@@ -13,8 +13,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.apache.commons.io.IOUtils;
-import org.hl7.fhir.r5.model.OperationOutcome;
-import org.hl7.fhir.r5.model.OperationOutcome.IssueSeverity;
+import org.hl7.fhir.model.core.OperationOutcome;
+import org.hl7.fhir.model.core.OperationOutcome.IssueSeverity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -138,7 +138,7 @@ public class ValidatorTest {
   }
 
   void assertHasValidationErrors(OperationOutcome oo, boolean areErrorsExpected) {
-    String codesForErrors = oo.getIssue()
+    String codesForErrors = oo.getIssueList()
         .stream()
         .filter(i -> i.getSeverity() == IssueSeverity.ERROR
                   || i.getSeverity() == IssueSeverity.FATAL)
