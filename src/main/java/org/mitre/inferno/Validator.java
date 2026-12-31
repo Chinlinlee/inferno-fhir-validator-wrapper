@@ -12,18 +12,22 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
-import org.hl7.fhir.r5.elementmodel.Manager;
-import org.hl7.fhir.r5.formats.FormatUtilities;
-import org.hl7.fhir.r5.model.CodeType;
-import org.hl7.fhir.r5.model.CodeableConcept;
-import org.hl7.fhir.r5.model.ImplementationGuide;
-import org.hl7.fhir.r5.model.IntegerType;
-import org.hl7.fhir.r5.model.OperationOutcome;
-import org.hl7.fhir.r5.model.OperationOutcome.IssueType;
-import org.hl7.fhir.r5.model.OperationOutcome.OperationOutcomeIssueComponent;
-import org.hl7.fhir.r5.model.Resource;
-import org.hl7.fhir.r5.model.StructureDefinition;
-import org.hl7.fhir.r5.utils.validation.constants.ReferenceValidationPolicy;
+import org.hl7.fhir.model.ModelContext;
+import org.hl7.fhir.model.core.formats.JsonParser;
+import org.hl7.fhir.model.core.formats.ParserBase;
+import org.hl7.fhir.model.core.formats.XmlParser;
+import org.hl7.fhir.model.utilities.formats.FhirFormat;
+import org.hl7.fhir.model.utilities.formats.FormatUtilities;
+import org.hl7.fhir.model.core.CodeType;
+import org.hl7.fhir.model.core.CodeableConcept;
+import org.hl7.fhir.model.core.ImplementationGuide;
+import org.hl7.fhir.model.core.IntegerType;
+import org.hl7.fhir.model.core.OperationOutcome;
+import org.hl7.fhir.model.core.OperationOutcome.IssueType;
+import org.hl7.fhir.model.core.OperationOutcome.OperationOutcomeIssueComponent;
+import org.hl7.fhir.model.core.Resource;
+import org.hl7.fhir.model.core.StructureDefinition;
+import org.hl7.fhir.services.validation.constants.ReferenceValidationPolicy;
 import org.hl7.fhir.utilities.FhirPublication;
 import org.hl7.fhir.utilities.VersionUtilities;
 import org.hl7.fhir.utilities.http.ManagedWebAccess;
@@ -32,12 +36,8 @@ import org.hl7.fhir.utilities.npm.NpmPackage;
 import org.hl7.fhir.utilities.npm.PackageClient;
 import org.hl7.fhir.utilities.npm.PackageInfo;
 import org.hl7.fhir.utilities.npm.PackageServer;
-import org.hl7.fhir.utilities.validation.ValidationMessage.IssueSeverity;
-import org.hl7.fhir.validation.BaseValidator;
-import org.hl7.fhir.validation.BaseValidator.ValidationControl;
 import org.hl7.fhir.validation.ValidationEngine;
 import org.hl7.fhir.validation.ValidationEngine.ValidationEngineBuilder;
-import org.hl7.fhir.validation.ValidatorSettings;
 import org.hl7.fhir.validation.service.DisabledValidationPolicyAdvisor;
 import org.hl7.fhir.validation.instance.advisor.BasePolicyAdvisorForFullValidation;
 import org.mitre.inferno.rest.IgResponse;
@@ -89,13 +89,7 @@ public class Validator {
                                                    useEcosystem
                                                    );
     hl7Validator = engineBuilder.fromSource(definitions);
-    
-    // The two lines below turn off URL resolution checking in the validator. 
-    // This eliminates the need to silence these errors elsewhere in Inferno
-    // And also keeps contained resources from failing validation based solely on URL errors
-    ValidationControl vc = new BaseValidator(hl7Validator.getContext(), new ValidatorSettings(), null, null)
-                             .new ValidationControl(false, IssueSeverity.INFORMATION);
-    hl7Validator.getValidationControl().put("Type_Specific_Checks_DT_URL_Resolve", vc);
+
 
     // Get all the package gzips in the "igs/package" directory
     File dir = new File(igDir);
@@ -121,7 +115,17 @@ public class Validator {
     hl7Validator.setDoNative(false);
     hl7Validator.setAnyExtensionsAllowed(true);
     hl7Validator.setDisplayWarnings(displayIssuesAreWarnings);
-    DisabledValidationPolicyAdvisor policyAdvisor = new DisabledValidationPolicyAdvisor();
+    // Suppress URL resolution checking in the validator (ValidationControl was
+    // removed in org.hl7.fhir.validation 7.0.11; the advisor framework replaces it).
+    // This eliminates the need to silence these errors elsewhere in Inferno
+    // And also keeps contained resources from failing validation based solely on URL errors
+    DisabledValidationPolicyAdvisor policyAdvisor = new DisabledValidationPolicyAdvisor() {
+      @Override
+      public boolean isSuppressMessageId(String path, String messageId, Object... args) {
+        return "Type_Specific_Checks_DT_URL_Resolve".equals(messageId)
+            || super.isSuppressMessageId(path, messageId, args);
+      }
+    };
     policyAdvisor.setPolicyAdvisor(
         new BasePolicyAdvisorForFullValidation(
             ReferenceValidationPolicy.CHECK_TYPE_IF_EXISTS,
@@ -172,11 +176,11 @@ public class Validator {
    * @return an OperationOutcome resource representing the result of the validation operation
    */
   public OperationOutcome validate(byte[] resource, List<String> profiles) {
-    Manager.FhirFormat fmt = FormatUtilities.determineFormat(resource);
+    FhirFormat fmt = FormatUtilities.determineFormat(resource);
     ByteArrayInputStream resourceStream = new ByteArrayInputStream(resource);
 
     try {
-      Resource resourceObj = FormatUtilities.makeParser(fmt).parse(resource);
+      Resource resourceObj = makeParser(fmt).parse(resource);
       String metaProfiles = "[]";
       if (resourceObj.hasMeta() && resourceObj.getMeta().hasProfile()) {
         metaProfiles = resourceObj.getMeta().getProfile().toString();
@@ -194,10 +198,7 @@ public class Validator {
     } catch (Exception e) {
       // Add our own OperationOutcome for errors that break the ValidationEngine
       OperationOutcome.IssueSeverity sev = OperationOutcome.IssueSeverity.FATAL;
-      OperationOutcomeIssueComponent issue = new OperationOutcomeIssueComponent(
-                                                                                sev,
-                                                                                IssueType.STRUCTURE
-                                                                                );
+      OperationOutcomeIssueComponent issue = new OperationOutcomeIssueComponent().setSeverity(sev).setCode(IssueType.STRUCTURE);
       issue.setDiagnostics(e.getMessage());
       issue.setDetails(new CodeableConcept().setText(e.getMessage()));
       issue.addExtension(
@@ -212,7 +213,7 @@ public class Validator {
                          "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
                          new CodeType("ValidationService")
                          );
-      oo = new OperationOutcome(issue);
+      oo = new OperationOutcome().addIssue(issue);
     }
     return oo;
   }
@@ -257,8 +258,8 @@ public class Validator {
    * @param profile the profile to be loaded
    */
   public void loadProfile(byte[] profile) throws IOException {
-    Manager.FhirFormat fmt = FormatUtilities.determineFormat(profile);
-    Resource resource = FormatUtilities.makeParser(fmt).parse(profile);
+    FhirFormat fmt = FormatUtilities.determineFormat(profile);
+    Resource resource = makeParser(fmt).parse(profile);
     hl7Validator.getContext().cacheResource(resource);
     if (resource instanceof StructureDefinition) {
       StructureDefinition sd = (StructureDefinition)resource;
@@ -387,6 +388,12 @@ public class Validator {
     ClassLoader classLoader = getClass().getClassLoader();
     URL file = classLoader.getResource(src);
     return IOUtils.toByteArray(file);
+  }
+
+  private ParserBase makeParser(FhirFormat fmt) {
+    return fmt == FhirFormat.XML
+        ? new XmlParser(ModelContext.fullCoreContext())
+        : new JsonParser(ModelContext.fullCoreContext());
   }
 
   private String getTxServerUrl() {

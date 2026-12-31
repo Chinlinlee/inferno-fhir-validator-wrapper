@@ -13,13 +13,14 @@ import com.google.gson.Gson;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.hl7.fhir.r5.formats.JsonParser;
-import org.hl7.fhir.r5.model.CodeType;
-import org.hl7.fhir.r5.model.CodeableConcept;
-import org.hl7.fhir.r5.model.IntegerType;
-import org.hl7.fhir.r5.model.OperationOutcome;
-import org.hl7.fhir.r5.model.OperationOutcome.IssueType;
-import org.hl7.fhir.r5.model.OperationOutcome.OperationOutcomeIssueComponent;
+import org.hl7.fhir.model.ModelContext;
+import org.hl7.fhir.model.core.formats.JsonParser;
+import org.hl7.fhir.model.core.CodeType;
+import org.hl7.fhir.model.core.CodeableConcept;
+import org.hl7.fhir.model.core.IntegerType;
+import org.hl7.fhir.model.core.OperationOutcome;
+import org.hl7.fhir.model.core.OperationOutcome.IssueType;
+import org.hl7.fhir.model.core.OperationOutcome.OperationOutcomeIssueComponent;
 import org.mitre.inferno.FHIRPathEvaluator;
 import org.mitre.inferno.Validator;
 import spark.ResponseTransformer;
@@ -60,9 +61,7 @@ public class Endpoints {
    */
   private static String generateWaitMessage() throws Exception {
     OperationOutcome.IssueSeverity sev = OperationOutcome.IssueSeverity.ERROR;
-    OperationOutcomeIssueComponent issue = new OperationOutcomeIssueComponent(
-        sev,
-        IssueType.INCOMPLETE);
+    OperationOutcomeIssueComponent issue = new OperationOutcomeIssueComponent().setSeverity(sev).setCode(IssueType.INCOMPLETE);
     String message = "Validator still loading... please wait.";
     issue.setDiagnostics(message);
     issue.setDetails(new CodeableConcept().setText(message));
@@ -75,8 +74,8 @@ public class Endpoints {
     issue.addExtension(
         "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
         new CodeType("ValidationService"));
-    OperationOutcome oo = new OperationOutcome(issue);
-    return new JsonParser().composeString(oo);
+    OperationOutcome oo = new OperationOutcome().addIssue(issue);
+    return new JsonParser(ModelContext.fullCoreContext()).composeString(oo);
   }
 
   /**
